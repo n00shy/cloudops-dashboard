@@ -25,7 +25,7 @@ This project goes beyond building an application: it focuses on how an applicati
 ## 🏗️ Architecture
 
 ```text
-GitHub → GitHub Actions (Gitleaks → Build → Push → Trivy) → Docker Hub
+GitHub → GitHub Actions (Gitleaks → Build → Trivy → Push) → Docker Hub
                                                               │
                                                               ▼
                                                       Civo k3s Cluster
@@ -101,7 +101,7 @@ The deployment uses Kubernetes Services, ConfigMaps, Secrets, PersistentVolumeCl
 A push to `main` is designed to move through the following flow:
 
 ```text
-Commit → Checkout → Gitleaks → Docker Build → Push Images → Trivy Report → Deploy → Rollout Verification
+Commit → Checkout → Gitleaks → Docker Build → Trivy Report → Push Images → Deploy → Rollout Verification
 ```
 
 The manifests start from `n00shy/cloudops-*:v1`; the pipeline then switches the Deployments to the images it pushes under `abdullahahmed1101076/`.
