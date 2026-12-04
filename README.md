@@ -17,7 +17,7 @@ This project goes beyond building an application: it focuses on how an applicati
 - GitHub Actions CI/CD automation
 - Docker image publishing
 - Gitleaks secret detection
-- Trivy container vulnerability scanning
+- Trivy container vulnerability reports (non-blocking)
 - Kubernetes configuration with ConfigMaps and Secrets
 - Persistent storage for PostgreSQL
 - Rollout and deployment verification
@@ -25,32 +25,16 @@ This project goes beyond building an application: it focuses on how an applicati
 ## 🏗️ Architecture
 
 ```text
-                        GitHub
-                           │
-                           ▼
-                    GitHub Actions
-                           │
-                 ┌─────────┴─────────┐
-                 │                   │
-          Build + Test         Security Scans
-                 │              Gitleaks / Trivy
-                 └─────────┬─────────┘
-                           │
-                           ▼
-                       Docker Hub
-                           │
-                           ▼
-                     Civo k3s Cluster
-                           │
-                    Traefik Ingress
-                           │
-              ┌────────────┴────────────┐
-              │                         │
-       React + Nginx              Spring Boot API
-              │                         │
-              │                    PostgreSQL
-              └─────────────────────────┘
+GitHub → GitHub Actions (Gitleaks → Build → Push → Trivy) → Docker Hub
+                                                              │
+                                                              ▼
+                                                      Civo k3s Cluster
+                                                       Traefik Ingress
+                                                      │               │
+                                               React + Nginx    Spring Boot API → PostgreSQL
 ```
+
+> **Current limitations:** `/api/metrics` returns sample values. The Users page has no backend endpoint yet. The pipeline runs no tests.
 
 ## 🧰 Tech Stack
 
@@ -76,7 +60,7 @@ cloudops-dashboard/
 ├── k8s/
 ├── .github/
 │   └── workflows/
-│       └── cicd.yml
+│       └── docker-image.yml
 ├── docker-compose.yml
 └── README.md
 ```
@@ -86,14 +70,24 @@ cloudops-dashboard/
 ```bash
 git clone https://github.com/n00shy/cloudops-dashboard.git
 cd cloudops-dashboard
+# create .env first (see below)
 docker compose up --build
 ```
+
+Create a local `.env` (never commit it) with: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `APP_PORT`, `FRONTEND_PORT`, `SPRING_DATASOURCE_URL` (`jdbc:postgresql://postgres:5432/<db>`), `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`.
+
+The Compose frontend does not proxy `/api`, so dashboard API calls only work behind the Kubernetes Ingress.
 
 ## ☸️ Kubernetes deployment
 
 The Kubernetes manifests are under `k8s/`.
 
 ```bash
+kubectl apply -f k8s/namespace.yml
+# Secret is not in the repository; use your own password for both keys
+kubectl create secret generic cloudops-secret -n cloudops \
+  --from-literal=POSTGRES_PASSWORD='<password>' \
+  --from-literal=SPRING_DATASOURCE_PASSWORD='<password>'
 kubectl apply -f k8s/
 kubectl get pods -n cloudops
 kubectl get svc -n cloudops
@@ -107,31 +101,17 @@ The deployment uses Kubernetes Services, ConfigMaps, Secrets, PersistentVolumeCl
 A push to `main` is designed to move through the following flow:
 
 ```text
-Commit
-  ↓
-Checkout
-  ↓
-Build & Test
-  ↓
-Gitleaks
-  ↓
-Docker Build
-  ↓
-Trivy Scan
-  ↓
-Push Images
-  ↓
-Kubernetes Deployment
-  ↓
-Rollout Verification
+Commit → Checkout → Gitleaks → Docker Build → Push Images → Trivy Report → Deploy → Rollout Verification
 ```
+
+The manifests start from `n00shy/cloudops-*:v1`; the pipeline then switches the Deployments to the images it pushes under `abdullahahmed1101076/`.
 
 ## 🔐 Security
 
 Security is treated as part of the delivery pipeline rather than an afterthought:
 
 - **Gitleaks** detects accidentally committed secrets.
-- **Trivy** scans container images for known vulnerabilities.
+- **Trivy** scans container images for known vulnerabilities (report only; it does not block the pipeline).
 - Kubernetes Secrets are used for sensitive runtime configuration.
 - Secrets and local environment files should remain outside source control.
 
